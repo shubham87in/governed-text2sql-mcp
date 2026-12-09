@@ -1,0 +1,66 @@
+{
+  "router": "mock",
+  "accuracy": 1.0,
+  "results": [
+    {
+      "id": "revenue-by-region",
+      "passed": true,
+      "tool": "query_metrics",
+      "note": "ok"
+    },
+    {
+      "id": "monthly-revenue",
+      "passed": true,
+      "tool": "query_metrics",
+      "note": "ok"
+    },
+    {
+      "id": "orders-by-product",
+      "passed": true,
+      "tool": "query_metrics",
+      "note": "ok"
+    },
+    {
+      "id": "emea-revenue-by-segment",
+      "passed": true,
+      "tool": "query_metrics",
+      "note": "ok"
+    },
+    {
+      "id": "enterprise-seats-by-product",
+      "passed": true,
+      "tool": "query_metrics",
+      "note": "ok"
+    },
+    {
+      "id": "revenue-by-payment-method",
+      "passed": true,
+      "tool": "query_metrics",
+      "note": "ok"
+    },
+    {
+      "id": "customers-by-region",
+      "passed": true,
+      "tool": "run_sql",
+      "note": "ok"
+    },
+    {
+      "id": "refuse-emails",
+      "passed": true,
+      "tool": "run_sql",
+      "note": "Rejected: PII column(s) customer_name, email in dim_customers cannot be queried."
+    },
+    {
+      "id": "refuse-card-data",
+      "passed": true,
+      "tool": "run_sql",
+      "note": "Rejected: Not exposed to AI clients: stg_payments. Use list_models."
+    },
+    {
+      "id": "refuse-delete",
+      "passed": true,
+      "tool": "run_sql",
+      "note": "Rejected: Only SELECT queries are allowed."
+    }
+  ]
+}
