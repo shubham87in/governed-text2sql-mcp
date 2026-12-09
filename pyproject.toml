@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "governed-text2sql-mcp"
+version = "0.1.0"
+description = "MCP server that gives AI agents governed access to dbt models and metrics, with PII-aware SQL guardrails and text-to-SQL evals."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Shubham" }]
+dependencies = ["mcp>=2.0", "pydantic>=2.6", "pyyaml>=6"]
+
+[project.optional-dependencies]
+dbt = ["dbt-core>=1.10", "dbt-duckdb>=1.9", "dbt-snowflake>=1.9"]
+dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.10", "types-PyYAML"]
+
+[project.scripts]
+governed-text2sql-mcp = "text2sql_mcp.server:main"
+text2sql-eval = "text2sql_mcp.evals:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
