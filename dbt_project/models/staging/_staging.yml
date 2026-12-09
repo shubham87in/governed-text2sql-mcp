@@ -2,9 +2,9 @@ version: 2
 
 models:
   - name: stg_payments
-    description: Payment details per order. Private; contains card data.
+    description: Payment details per order. Not exposed to AI (protected, ai_enabled false); contains card data.
     config:
-      access: private
+      access: protected
       meta: {ai_enabled: false}
     columns:
       - name: order_id

@@ -85,7 +85,7 @@ Current report: [evals/REPORT.md](evals/REPORT.md) (mock router: 10/10).
 ## Layout
 
 ```
-dbt_project/            demo dbt project: seeds, staging (private), marts (public) + semantic models
+dbt_project/            demo dbt project: seeds, staging (protected, not AI-enabled), marts (public) + semantic models
 src/text2sql_mcp/
   catalog.py            governance + semantics from dbt YAML
   semantic.py           metric query → SQL compiler (SQLite / Snowflake / DuckDB dialects)

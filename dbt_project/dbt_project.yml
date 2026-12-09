@@ -10,7 +10,7 @@ models:
   nimbus:
     staging:
       +materialized: view
-      +access: private
+      +access: protected
     marts:
       +materialized: table
       +access: public

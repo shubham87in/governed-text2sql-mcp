@@ -1,4 +1,4 @@
--- Private model: holds card data and is never exposed to AI tools.
+-- Protected model with card data: usable inside the project, never exposed to AI tools.
 select
     order_id,
     card_last4,

@@ -28,7 +28,7 @@ def svc(server):
 def test_catalog_respects_access_and_ai_flags():
     cat = load_catalog(PROJECT)
     assert set(cat.exposed_models) == {"dim_customers", "fct_orders"}
-    assert cat.models["stg_payments"].access == "private"
+    assert cat.models["stg_payments"].access == "protected"
     assert cat.models["dim_customers"].pii_columns == {"customer_name", "email"}
 
 
