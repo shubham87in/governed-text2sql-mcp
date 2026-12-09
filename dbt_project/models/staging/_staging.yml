@@ -1,0 +1,14 @@
+version: 2
+
+models:
+  - name: stg_payments
+    description: Payment details per order. Private; contains card data.
+    config:
+      access: private
+      meta: {ai_enabled: false}
+    columns:
+      - name: order_id
+        data_tests: [unique, not_null]
+      - name: card_last4
+        meta: {pii: true}
+      - name: payment_method
