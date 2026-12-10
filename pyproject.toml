@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "governed-text2sql-mcp"
-version = "0.1.0"
+version = "0.2.0"
 description = "MCP server that gives AI agents governed access to dbt models and metrics, with PII-aware SQL guardrails and text-to-SQL evals."
 readme = "README.md"
 requires-python = ">=3.11"
