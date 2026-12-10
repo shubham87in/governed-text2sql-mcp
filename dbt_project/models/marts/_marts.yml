@@ -39,7 +39,7 @@ models:
     config:
       access: public
       contract: {enforced: true}
-      meta: {ai_enabled: true, owner: analytics-engineering, grain: order_id}
+      meta: {ai_enabled: true, owner: analytics-engineering, grain: order_id, large_table: true}
     columns:
       - name: order_id
         data_type: integer
