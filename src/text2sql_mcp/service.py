@@ -74,9 +74,9 @@ class DataService:
     def run_sql(self, sql: str) -> dict[str, Any]:
         """Escape hatch for questions the semantic layer can't express. Guarded and audited."""
         try:
-            safe = guard.check(sql, self.cat)
+            safe = guard.check(sql, self.cat, self.wh.dialect)
         except guard.SQLRejected as exc:
-            return self._audit("run_sql", {"sql": sql}, error=f"Rejected: {exc}")
+            return self._audit("run_sql", {"sql": sql}, error=f"Rejected: {exc}", guardrail=exc.rule)
         return self._execute("run_sql", {"sql": sql}, safe)
 
     def _execute(self, tool: str, args: dict[str, Any], sql: str) -> dict[str, Any]:
@@ -97,6 +97,7 @@ class DataService:
                 "sql": result.get("sql"),
                 "rows": len(result.get("rows", [])),
                 "error": result.get("error"),
+                "guardrail": result.get("guardrail"),
             }
             self.audit_log.parent.mkdir(parents=True, exist_ok=True)
             with self.audit_log.open("a") as fh:

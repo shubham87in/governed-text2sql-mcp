@@ -12,7 +12,8 @@ Text-to-SQL demos fail in production for three reasons: the model invents its ow
 |---|---|
 | Metric drift | `query_metrics` compiles SQL from dbt `semantic_models` and `metrics`. Filters like "completed orders only" live in YAML, not in a prompt |
 | Data exposure | Only models with `access: public` and `meta.ai_enabled: true` are visible. Columns with `meta.pii: true` can't be selected, and `SELECT *` on PII tables is refused |
-| Unsafe SQL | `run_sql` allows one SELECT on exposed models, caps rows, and runs on a read-only connection |
+| Unsafe SQL | `run_sql` parses the query (sqlglot), allows one SELECT on exposed models, caps rows, and runs on a read-only connection |
+| Runaway queries | Cost guardrails reject cartesian joins and unfiltered scans of large fact tables, and tell the client why |
 | No feedback loop | An execution-accuracy eval compares the agent's result sets to hand-written golden SQL, including questions it must refuse |
 
 **Governance lives in dbt**, where analytics engineers already maintain it. Nothing is configured twice.
@@ -26,7 +27,7 @@ flowchart LR
     C -->|run_sql| S
     Y[(dbt project YAML<br/>access · ai_enabled · pii<br/>semantic_models · metrics)] --> S
     S --> SC[Semantic compiler] --> W[(Warehouse<br/>read-only)]
-    S --> G[SQL guard<br/>SELECT-only · exposed models · no PII] --> W
+    S --> G[SQL guard · parsed<br/>SELECT-only · exposed models · no PII<br/>cost: no cartesian · filter large tables] --> W
     S --> A[(audit.jsonl)]
 ```
 
@@ -38,7 +39,7 @@ flowchart LR
 | `describe_model` | Columns, types, tests; PII columns flagged `queryable: false` |
 | `list_metrics` | Certified metrics, groupable dimensions, time grains |
 | `query_metrics` | Metrics × dimensions × filters × time grain, compiled from the semantic layer (joins resolved through entities) |
-| `run_sql` | Guarded escape hatch for questions no metric covers |
+| `run_sql` | Guarded escape hatch for questions no metric covers. Rejections return `error` plus a `guardrail` rule id |
 
 ## Quickstart
 
@@ -61,6 +62,24 @@ Add it to Claude Code (or any MCP client) from the repo folder:
 ```
 
 The first run builds a local SQLite copy of the dbt project (seeds + model SQL) so nothing else is needed. `make dbt-build` builds the same project with real dbt on DuckDB, or on Snowflake with `DBT_TARGET=snowflake`; CI runs the DuckDB build and all dbt tests.
+
+## The `run_sql` guard
+
+`guard.py` parses the query with [sqlglot](https://github.com/tobymao/sqlglot) in the warehouse's dialect and checks the syntax tree, not the text. Then it returns SQL **regenerated from that tree**, so what runs is exactly what was checked. Anything that doesn't parse is rejected.
+
+| Rule id | Rejects |
+|---|---|
+| `parse` | SQL that doesn't parse |
+| `statement` | Anything but a single query: writes, DDL, `ATTACH`, `PRAGMA`, `SELECT … INTO`, stacked statements, writes inside CTEs, recursive CTEs |
+| `table` | References to models that aren't public and AI-enabled, however they're written: quoted, bracketed, parenthesised, comma joins, subqueries, `UNION`s. Also schema-qualified names and table functions. CTE names are allowed, and their bodies are checked |
+| `function` | Unknown functions, and file, extension and catalog functions (`load_extension`, `read_csv`, `pragma_*`, `system$*`, …) |
+| `pii` | `meta.pii` columns in any position (quoted, aliased, in a subquery or `WHERE`), and `*` / `t.*` over a model with PII. `COUNT(*)` is fine |
+| `cost_cartesian` | Joins with no column equality to the joined table in `ON`, `USING` or `WHERE`: a bare `CROSS JOIN` or comma join, or `JOIN … ON 1=1` |
+| `cost_unfiltered_scan` | Queries over a model marked `meta.large_table: true` (here `fct_orders`) with no filter on that model. The exception is a plain `SELECT … LIMIT n` row sample (no aggregation, `GROUP BY`, `DISTINCT` or `ORDER BY`), where the database can stop after `n` rows. The message points the client to a date filter or `query_metrics` |
+
+A row limit is always added, or clamped to 500. Every rejection comes back to the MCP client as `{"error": "Rejected: <reason>", "guardrail": "<rule id>"}` and is written to the audit log, so the agent can repair its query or explain the refusal.
+
+The cost rules are heuristics, not a query planner. They catch the common runaway patterns an LLM writes, and warehouse-side limits (Snowflake resource monitors, statement timeouts) remain the backstop.
 
 ## Evals
 
@@ -89,7 +108,7 @@ dbt_project/            demo dbt project: seeds, staging (protected, not AI-enab
 src/text2sql_mcp/
   catalog.py            governance + semantics from dbt YAML
   semantic.py           metric query → SQL compiler (SQLite / Snowflake / DuckDB dialects)
-  guard.py              SQL guard for the escape hatch
+  guard.py              parser-based SQL guard + cost guardrails for the escape hatch
   service.py            tool implementations + audit log
   server.py             MCP server (mcp ≥ 2.0)
   agent.py, evals.py    one-step agent and execution-accuracy evals

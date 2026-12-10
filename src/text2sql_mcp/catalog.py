@@ -31,6 +31,7 @@ class Model:
     ai_enabled: bool
     grain: str | None
     columns: dict[str, Column]
+    large: bool = False  # meta.large_table: run_sql must filter it (cost guardrail)
 
     @property
     def exposed(self) -> bool:
@@ -127,6 +128,7 @@ def load_catalog(project_dir: Path) -> Catalog:
                 ai_enabled=bool(meta.get("ai_enabled", False)),
                 grain=meta.get("grain"),
                 columns=cols,
+                large=bool(meta.get("large_table", False)),
             )
         for sm in doc.get("semantic_models", []):
             entities = {e["name"]: e.get("expr", e["name"]) for e in sm.get("entities", [])}

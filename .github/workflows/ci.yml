@@ -17,6 +17,8 @@ jobs:
       - run: make lint
       - run: make test
       - run: make eval
+      - name: Committed eval report matches this run
+        run: git diff --exit-code evals/
 
   dbt:
     runs-on: ubuntu-latest
