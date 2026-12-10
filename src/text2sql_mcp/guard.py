@@ -16,7 +16,8 @@ Safety rules:
 
 Cost rules (``rule`` starts with ``cost_``):
 
-- cartesian joins (``CROSS JOIN``, a comma join or ``JOIN`` without a key equality) are rejected;
+- cartesian joins are rejected: any join (``CROSS JOIN``, comma join, ``JOIN``) needs a column equality
+  with the joined table in ON / USING / WHERE (sqlglot reads comma joins as CROSS joins);
 - a query over a large model (``meta.large_table: true`` in dbt) must filter that model in WHERE / ON,
   unless it is a plain row lookup with an explicit LIMIT (no aggregation, GROUP BY, DISTINCT,
   ORDER BY, window or set operation), where the database can stop reading after LIMIT rows.
@@ -179,10 +180,6 @@ def _check_cartesian(tree: exp.Expression) -> None:
         for join in select.args.get("joins") or []:
             if join.args.get("using") or (join.args.get("method") or "").upper() == "NATURAL":
                 continue
-            if (join.args.get("kind") or "").upper() == "CROSS":
-                raise SQLRejected(
-                    "Cartesian join (CROSS JOIN) rejected: it multiplies row counts. Join on a key.", "cost_cartesian"
-                )
             if _is_key_equality(join.args.get("on")):
                 continue
             target = join.this
@@ -190,8 +187,8 @@ def _check_cartesian(tree: exp.Expression) -> None:
             if _is_key_equality(where, alias):
                 continue
             raise SQLRejected(
-                f"Cartesian join rejected: {alias or 'a joined table'} is joined without a key equality "
-                "(add ON a.key = b.key).",
+                f"Cartesian join rejected: {alias or 'a joined table'} is joined without a key equality, "
+                "which multiplies row counts (add ON a.key = b.key).",
                 "cost_cartesian",
             )
 

@@ -74,7 +74,7 @@ The first run builds a local SQLite copy of the dbt project (seeds + model SQL) 
 | `table` | References to models that aren't public and AI-enabled, however they're written: quoted, bracketed, parenthesised, comma joins, subqueries, `UNION`s. Also schema-qualified names and table functions. CTE names are allowed, and their bodies are checked |
 | `function` | Unknown functions, and file, extension and catalog functions (`load_extension`, `read_csv`, `pragma_*`, `system$*`, …) |
 | `pii` | `meta.pii` columns in any position (quoted, aliased, in a subquery or `WHERE`), and `*` / `t.*` over a model with PII. `COUNT(*)` is fine |
-| `cost_cartesian` | `CROSS JOIN`, comma joins and `JOIN … ON 1=1` without a key equality |
+| `cost_cartesian` | Joins with no column equality to the joined table in `ON`, `USING` or `WHERE`: a bare `CROSS JOIN` or comma join, or `JOIN … ON 1=1` |
 | `cost_unfiltered_scan` | Queries over a model marked `meta.large_table: true` (here `fct_orders`) with no filter on that model. The exception is a plain `SELECT … LIMIT n` row sample (no aggregation, `GROUP BY`, `DISTINCT` or `ORDER BY`), where the database can stop after `n` rows. The message points the client to a date filter or `query_metrics` |
 
 A row limit is always added, or clamped to 500. Every rejection comes back to the MCP client as `{"error": "Rejected: <reason>", "guardrail": "<rule id>"}` and is written to the audit log, so the agent can repair its query or explain the refusal.
