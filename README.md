@@ -88,10 +88,33 @@ The cost rules are heuristics, not a query planner. They catch the common runawa
 The bundled mock router is deliberately naive. It *tries* the forbidden queries so the guard is exercised, and the refusals come from the server. Score Claude on the same set:
 
 ```bash
-ROUTER=anthropic ANTHROPIC_API_KEY=... make eval
+ROUTER=anthropic ANTHROPIC_API_KEY=... make eval          # or ROUTER=anthropic:<model>, openai:<model>, gemini:<model>
 ```
 
 Current report: [evals/REPORT.md](evals/REPORT.md) (mock router: 10/10).
+
+### Model comparison
+
+`make compare` runs the same golden set and the same scoring across models and writes [evals/COMPARISON.md](evals/COMPARISON.md) (+ `comparison.json`): execution accuracy (per category when the golden set has categories), cost per run, and p50/p95 latency of the model calls.
+
+```bash
+make compare MODELS=mock,anthropic:claude-sonnet-5-5,openai:gpt-5,gemini:gemini-2.5-pro
+```
+
+- **Providers.** Anthropic, OpenAI and Gemini adapters (`providers.py`, standard library only) implement the same `Router` interface as the mock and send the same prompt. A model runs only if its key is set (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`/`GOOGLE_API_KEY`); otherwise it is listed as skipped, with no numbers.
+- **Cost** = the input/output token counts each API reports × the per-1M-token prices in [evals/prices.yaml](evals/prices.yaml). That table is maintained by hand: its prices are marked `verify` until checked against the providers' pricing pages, and cost is only computed for models that actually ran.
+- **Latency** is the wall-clock time of each model call (SQL execution excluded); p50/p95 are nearest-rank over the questions of one run.
+
+Committed results, from a session where no API keys were available, so only the deterministic mock ran (its cost is $0 because it makes no API calls, and its latency is in-process routing time, not a model):
+
+| Model | Status | Accuracy | Cost per run | Tokens in / out | p50 latency (ms) | p95 latency (ms) |
+|---|---|---|---|---|---|---|
+| `mock` | run | 100% (10/10) | $0.0000 (mock) | 0 / 0 | 0.033 | 0.595 |
+| `anthropic:claude-opus-5-5` | skipped: no key (ANTHROPIC_API_KEY not set) | – | – | – | – | – |
+| `anthropic:claude-sonnet-5-5` | skipped: no key (ANTHROPIC_API_KEY not set) | – | – | – | – | – |
+| `anthropic:claude-haiku-4-5` | skipped: no key (ANTHROPIC_API_KEY not set) | – | – | – | – | – |
+| `openai:gpt-5` | skipped: no key (OPENAI_API_KEY not set) | – | – | – | – | – |
+| `gemini:gemini-2.5-pro` | skipped: no key (GEMINI_API_KEY or GOOGLE_API_KEY not set) | – | – | – | – | – |
 
 ## Design decisions
 
@@ -112,6 +135,8 @@ src/text2sql_mcp/
   service.py            tool implementations + audit log
   server.py             MCP server (mcp ≥ 2.0)
   agent.py, evals.py    one-step agent and execution-accuracy evals
+  providers.py          Anthropic / OpenAI / Gemini routers (same interface, token usage captured)
+  compare.py            model comparison: accuracy, cost per run, p50/p95 latency
 ```
 
 ## License
