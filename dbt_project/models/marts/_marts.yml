@@ -103,15 +103,26 @@ metrics:
     type: simple
     type_params: {measure: revenue}
     filter: "{{ Dimension('order__status') }} = 'completed'"
+    config:
+      meta:
+        # Business terms that resolve to this metric. A term listed on several metrics is ambiguous:
+        # the MCP server asks the user which one they mean instead of guessing.
+        synonyms: [sales, income, bookings, top line, performance]
   - name: orders
     label: Completed orders
     description: Count of completed orders.
     type: simple
     type_params: {measure: order_count}
     filter: "{{ Dimension('order__status') }} = 'completed'"
+    config:
+      meta:
+        synonyms: [order count, order volume, number of orders, purchases, transactions, sales, volume, performance]
   - name: seats_sold
     label: Seats sold
     description: Seats on completed orders.
     type: simple
     type_params: {measure: seats}
     filter: "{{ Dimension('order__status') }} = 'completed'"
+    config:
+      meta:
+        synonyms: [seats, licenses, licences, units, volume, performance]
