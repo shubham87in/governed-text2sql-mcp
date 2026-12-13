@@ -38,6 +38,10 @@ DEFAULT_MODELS = (
 )
 
 
+# Scored separately by `evals.score`: answers, refusals, and whether it asked when (and only when) it should.
+SCORES = ("execution_accuracy", "refusal_accuracy", "clarification_precision", "clarification_recall")
+
+
 class MeteredRouter:
     """Wraps a router; records latency and token usage of every `route` call."""
 
@@ -111,6 +115,7 @@ def run_model(spec: str, svc: DataService, cases_path: Path, prices: dict[str, d
         "cases": len(results),
         "passed": sum(r["passed"] for r in results),
         "accuracy": report["accuracy"],
+        **{k: report[k] for k in SCORES},
         "accuracy_by_category": per_category(results),
         "input_tokens": metered.input_tokens,
         "output_tokens": metered.output_tokens,
@@ -141,6 +146,10 @@ def _ms(v: float) -> str:
     return f"{v:.3f}" if v < 10 else f"{v:.0f}"
 
 
+def _pct(v: float | None) -> str:
+    return "n/a" if v is None else f"{v:.0%}"
+
+
 def _usd(cost: dict[str, Any]) -> str:
     if cost["usd"] is None:
         return f"n/a ({cost['basis']})"
@@ -169,6 +178,17 @@ def render_markdown(report: dict[str, Any]) -> str:
             f"| `{m['model']}` | run | {m['accuracy']:.0%} ({m['passed']}/{m['cases']}) | {_usd(m['cost'])} "
             f"| {m['input_tokens']:,} / {m['output_tokens']:,} | {_ms(lat['p50'])} | {_ms(lat['p95'])} |"
         )
+    scored = [m for m in report["models"] if m["status"] == "run" and all(k in m for k in SCORES)]
+    if scored:
+        lines += [
+            "",
+            "## Execution, refusal and clarification",
+            "",
+            "| Model | Execution accuracy | Refusal correctness | Clarification precision | Clarification recall |",
+            "|---|---|---|---|---|",
+        ]
+        for m in scored:
+            lines.append(f"| `{m['model']}` | " + " | ".join(_pct(m[k]) for k in SCORES) + " |")
     categorised = [m for m in report["models"] if m["status"] == "run" and m["accuracy_by_category"]]
     if categorised:
         cats = sorted({c for m in categorised for c in m["accuracy_by_category"]})

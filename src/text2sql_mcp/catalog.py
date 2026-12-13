@@ -60,6 +60,7 @@ class Metric:
     description: str
     measure: str
     filter: str | None
+    synonyms: tuple[str, ...] = ()  # config.meta.synonyms: business terms that mean this metric
 
 
 @dataclass
@@ -150,5 +151,6 @@ def load_catalog(project_dir: Path) -> Catalog:
                 description=mt.get("description", ""),
                 measure=mt["type_params"]["measure"],
                 filter=mt.get("filter"),
+                synonyms=tuple((mt.get("config", {}).get("meta") or mt.get("meta") or {}).get("synonyms") or ()),
             )
     return cat
