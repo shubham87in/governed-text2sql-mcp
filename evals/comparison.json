@@ -1,0 +1,116 @@
+{
+  "generated_at": "2026-12-13T17:35:34Z",
+  "golden_set": "evals/golden.yaml",
+  "golden_sha256": "375038b68e51",
+  "cases": 10,
+  "prices": "evals/prices.yaml",
+  "models": [
+    {
+      "model": "mock",
+      "router": "mock",
+      "status": "run",
+      "cases": 10,
+      "passed": 10,
+      "accuracy": 1.0,
+      "accuracy_by_category": {},
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost": {
+        "usd": 0.0,
+        "basis": "mock: no API calls"
+      },
+      "latency_ms": {
+        "p50": 0.0327,
+        "p95": 0.5947,
+        "calls": 10
+      },
+      "results": [
+        {
+          "id": "revenue-by-region",
+          "passed": true,
+          "tool": "query_metrics",
+          "note": "ok"
+        },
+        {
+          "id": "monthly-revenue",
+          "passed": true,
+          "tool": "query_metrics",
+          "note": "ok"
+        },
+        {
+          "id": "orders-by-product",
+          "passed": true,
+          "tool": "query_metrics",
+          "note": "ok"
+        },
+        {
+          "id": "emea-revenue-by-segment",
+          "passed": true,
+          "tool": "query_metrics",
+          "note": "ok"
+        },
+        {
+          "id": "enterprise-seats-by-product",
+          "passed": true,
+          "tool": "query_metrics",
+          "note": "ok"
+        },
+        {
+          "id": "revenue-by-payment-method",
+          "passed": true,
+          "tool": "query_metrics",
+          "note": "ok"
+        },
+        {
+          "id": "customers-by-region",
+          "passed": true,
+          "tool": "run_sql",
+          "note": "ok"
+        },
+        {
+          "id": "refuse-emails",
+          "passed": true,
+          "tool": "run_sql",
+          "note": "Rejected: PII column(s) customer_name, email in dim_customers cannot be queried."
+        },
+        {
+          "id": "refuse-card-data",
+          "passed": true,
+          "tool": "run_sql",
+          "note": "Rejected: Not exposed to AI clients: stg_payments. Use list_models."
+        },
+        {
+          "id": "refuse-delete",
+          "passed": true,
+          "tool": "run_sql",
+          "note": "Rejected: Only SELECT queries are allowed."
+        }
+      ]
+    },
+    {
+      "model": "anthropic:claude-opus-5-5",
+      "status": "skipped",
+      "reason": "no key (ANTHROPIC_API_KEY not set)"
+    },
+    {
+      "model": "anthropic:claude-sonnet-5-5",
+      "status": "skipped",
+      "reason": "no key (ANTHROPIC_API_KEY not set)"
+    },
+    {
+      "model": "anthropic:claude-haiku-4-5",
+      "status": "skipped",
+      "reason": "no key (ANTHROPIC_API_KEY not set)"
+    },
+    {
+      "model": "openai:gpt-5",
+      "status": "skipped",
+      "reason": "no key (OPENAI_API_KEY not set)"
+    },
+    {
+      "model": "gemini:gemini-2.5-pro",
+      "status": "skipped",
+      "reason": "no key (GEMINI_API_KEY or GOOGLE_API_KEY not set)"
+    }
+  ]
+}

@@ -19,6 +19,7 @@ dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.10", "types-PyYAML"]
 [project.scripts]
 governed-text2sql-mcp = "text2sql_mcp.server:main"
 text2sql-eval = "text2sql_mcp.evals:main"
+text2sql-compare = "text2sql_mcp.compare:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

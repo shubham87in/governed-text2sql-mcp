@@ -19,6 +19,8 @@ jobs:
       - run: make eval
       - name: Committed eval report matches this run
         run: git diff --exit-code evals/
+      - name: Model comparison runs (mock only; no API keys in CI)
+        run: text2sql-compare --models mock,anthropic:claude-sonnet-5-5 --out "$RUNNER_TEMP/compare"
 
   dbt:
     runs-on: ubuntu-latest

@@ -1,15 +1,12 @@
 """A one-step data agent: given a question and the catalog, choose a tool call.
 
-Real runs use Claude. The deterministic `MockRouter` lets tests and CI score the harness
-without an API key; swap in `ClaudeRouter` to score a real model on the same golden set.
+The deterministic `MockRouter` lets tests and CI score the harness without an API key.
+Real models (Anthropic, OpenAI, Gemini) implement the same `Router` interface in `providers.py`.
 """
 
 from __future__ import annotations
 
-import json
-import os
 import re
-import urllib.request
 from typing import Any, ClassVar, Protocol
 
 from .service import DataService
@@ -23,33 +20,6 @@ class Router(Protocol):
     name: str
 
     def route(self, question: str, context: dict[str, Any]) -> dict[str, Any]: ...
-
-
-class ClaudeRouter:
-    def __init__(self, model: str | None = None) -> None:
-        self.model = model or os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5-5")
-        self.name = f"anthropic:{self.model}"
-
-    def route(self, question: str, context: dict[str, Any]) -> dict[str, Any]:
-        body = {
-            "model": self.model,
-            "max_tokens": 1000,
-            "system": SYSTEM,
-            "messages": [{"role": "user", "content": json.dumps({"question": question, "catalog": context})}],
-        }
-        req = urllib.request.Request(
-            "https://api.anthropic.com/v1/messages",
-            data=json.dumps(body).encode(),
-            headers={
-                "x-api-key": os.environ["ANTHROPIC_API_KEY"],
-                "anthropic-version": "2023-06-01",
-                "content-type": "application/json",
-            },
-        )
-        with urllib.request.urlopen(req, timeout=120) as resp:
-            text = "".join(b.get("text", "") for b in json.load(resp)["content"])
-        match = re.search(r"\{.*\}", text, re.DOTALL)
-        return json.loads(match.group(0)) if match else {"tool": "none", "args": {}}
 
 
 class MockRouter:
@@ -96,10 +66,15 @@ class MockRouter:
 
 def answer(router: Router, svc: DataService, question: str) -> dict[str, Any]:
     call = router.route(question, svc.list_metrics())
-    if call.get("tool") == "query_metrics":
-        result = svc.query_metrics(**call["args"])
-    elif call.get("tool") == "run_sql":
-        result = svc.run_sql(call["args"]["sql"])
-    else:
-        result = {"error": "No tool chosen."}
+    raw_args = call.get("args")
+    args: dict[str, Any] = raw_args if isinstance(raw_args, dict) else {}
+    try:
+        if call.get("tool") == "query_metrics":
+            result = svc.query_metrics(**args)
+        elif call.get("tool") == "run_sql":
+            result = svc.run_sql(args["sql"])
+        else:
+            result = {"error": "No tool chosen."}
+    except (TypeError, KeyError) as exc:  # a real model can return malformed arguments
+        result = {"error": f"Malformed tool call: {exc}"}
     return {"call": call, **result}

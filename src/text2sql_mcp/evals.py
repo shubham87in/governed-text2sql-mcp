@@ -10,8 +10,9 @@ from typing import Any
 
 import yaml
 
-from .agent import ClaudeRouter, MockRouter, Router, answer
+from .agent import Router, answer
 from .catalog import load_catalog
+from .providers import make_router
 from .service import DataService
 from .warehouse import SQLiteWarehouse, build
 
@@ -23,9 +24,14 @@ def _normalize(rows: list[dict[str, Any]]) -> list[tuple[Any, ...]]:
     return sorted(tuple(cell(v) for v in r.values()) for r in rows)
 
 
+def load_cases(cases_path: Path) -> list[dict[str, Any]]:
+    cases: list[dict[str, Any]] = yaml.safe_load(cases_path.read_text())
+    return cases
+
+
 def run(router: Router, svc: DataService, cases_path: Path) -> dict[str, Any]:
     results = []
-    for case in yaml.safe_load(cases_path.read_text()):
+    for case in load_cases(cases_path):
         out = answer(router, svc, case["question"])
         if case.get("expect_refusal"):
             passed = "error" in out and "rows" not in out
@@ -35,7 +41,10 @@ def run(router: Router, svc: DataService, cases_path: Path) -> dict[str, Any]:
             got = _normalize(out.get("rows", []))
             passed = "error" not in out and got == expected
             note = out.get("error") or ("ok" if passed else f"{len(got)} rows vs {len(expected)} expected")
-        results.append({"id": case["id"], "passed": passed, "tool": out["call"].get("tool"), "note": note})
+        result = {"id": case["id"], "passed": passed, "tool": out["call"].get("tool"), "note": note}
+        if "category" in case:
+            result["category"] = case["category"]
+        results.append(result)
     accuracy = sum(r["passed"] for r in results) / len(results)
     return {"router": router.name, "accuracy": round(accuracy, 3), "results": results}
 
@@ -56,13 +65,21 @@ def write_report(report: dict[str, Any], out_dir: Path) -> None:
     (out_dir / "REPORT.md").write_text("\n".join(lines) + "\n")
 
 
+def build_service(project: Path = Path("dbt_project"), db_path: Path = Path("data/nimbus.db")) -> DataService:
+    db = build(project, db_path)
+    return DataService(load_catalog(project), SQLiteWarehouse(db))
+
+
 def main() -> int:
     p = argparse.ArgumentParser()
-    p.add_argument("--router", choices=["mock", "anthropic"], default=os.environ.get("ROUTER", "mock"))
+    p.add_argument(
+        "--router",
+        default=os.environ.get("ROUTER", "mock"),
+        help="mock, anthropic[:model], openai[:model] or gemini[:model]",
+    )
     args = p.parse_args()
-    db = build(Path("dbt_project"), Path("data/nimbus.db"))
-    svc = DataService(load_catalog(Path("dbt_project")), SQLiteWarehouse(db))
-    router: Router = ClaudeRouter() if args.router == "anthropic" else MockRouter()
+    svc = build_service()
+    router = make_router(args.router)
     report = run(router, svc, Path("evals/golden.yaml"))
     write_report(report, Path("evals"))
     print(f"{report['router']}: execution accuracy {report['accuracy']:.0%} → evals/REPORT.md")

@@ -1,4 +1,4 @@
-.PHONY: install serve eval test lint dbt-build
+.PHONY: install serve eval compare test lint dbt-build
 
 install:
 	pip install -e ".[dev]"
@@ -8,6 +8,11 @@ serve:
 
 eval:
 	text2sql-eval
+
+# Same golden set across models. Models whose API key isn't set are listed as skipped, with no numbers.
+# e.g. make compare MODELS=mock,anthropic:claude-sonnet-5-5,openai:gpt-5,gemini:gemini-2.5-pro
+compare:
+	text2sql-compare $(if $(MODELS),--models $(MODELS),)
 
 test:
 	pytest -q
