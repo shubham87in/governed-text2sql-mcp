@@ -16,13 +16,18 @@ INSTRUCTIONS = """Answer data questions about Nimbus using governed dbt definiti
 1. Prefer `query_metrics`: it uses the certified metric definitions, so numbers match dashboards.
 2. Call `list_metrics` to see metrics and dimensions, `describe_model` for column details.
 3. Use `run_sql` only when no metric fits. It is read-only, limited to public models, and
-   PII columns are blocked. Never try to work around a rejection; explain it to the user."""
+   PII columns are blocked. Never try to work around a rejection; explain it to the user.
+4. Pass the user's question verbatim as `question`. If it is ambiguous (a term that means several
+   metrics, or a trend with no time range) the result is `{"clarification": {...}}` instead of rows:
+   ask the user that question, then call again with their answer."""
 
 
-def create_server(project_dir: Path, db_path: Path, audit_log: Path | None = None) -> tuple[MCPServer, DataService]:
+def create_server(
+    project_dir: Path, db_path: Path, audit_log: Path | None = None, clarify: bool = True
+) -> tuple[MCPServer, DataService]:
     if not db_path.exists():
         build(project_dir, db_path)
-    svc = DataService(load_catalog(project_dir), SQLiteWarehouse(db_path), audit_log)
+    svc = DataService(load_catalog(project_dir), SQLiteWarehouse(db_path), audit_log, clarify=clarify)
     mcp = MCPServer("governed-text2sql", instructions=INSTRUCTIONS)
 
     @mcp.tool()
@@ -50,10 +55,13 @@ def create_server(project_dir: Path, db_path: Path, audit_log: Path | None = Non
         end_date: str | None = None,
         order_by: str | None = None,
         limit: int = 100,
+        question: str | None = None,
     ) -> dict[str, Any]:
         """Query certified metrics. filters: [{"dimension": "region", "op": "=", "value": "EMEA"}].
-        Dates are YYYY-MM-DD. time_grain is day, month or year. Returns the compiled SQL and rows."""
+        Dates are YYYY-MM-DD. time_grain is day, month or year. Returns the compiled SQL and rows.
+        question: the user's words; if ambiguous, returns {"clarification": ...} to ask the user instead."""
         return svc.query_metrics(
+            question=question,
             metrics=metrics,
             group_by=group_by or [],
             time_grain=time_grain,
@@ -65,16 +73,19 @@ def create_server(project_dir: Path, db_path: Path, audit_log: Path | None = Non
         )
 
     @mcp.tool()
-    def run_sql(sql: str) -> dict[str, Any]:
-        """Run one read-only SELECT against exposed models when no metric fits. PII columns are blocked."""
-        return svc.run_sql(sql)
+    def run_sql(sql: str, question: str | None = None) -> dict[str, Any]:
+        """Run one read-only SELECT against exposed models when no metric fits. PII columns are blocked.
+        question: the user's words; if ambiguous, returns {"clarification": ...} to ask the user instead."""
+        return svc.run_sql(sql, question=question)
 
     return mcp, svc
 
 
 def main() -> None:
     root = Path(os.environ.get("DBT_PROJECT_DIR", "dbt_project"))
-    mcp, _ = create_server(root, Path(os.environ.get("NIMBUS_DB", "data/nimbus.db")), Path("data/audit.jsonl"))
+    clarify = os.environ.get("TEXT2SQL_CLARIFY", "1").lower() not in {"0", "false", "off", "no"}
+    db = Path(os.environ.get("NIMBUS_DB", "data/nimbus.db"))
+    mcp, _ = create_server(root, db, Path("data/audit.jsonl"), clarify=clarify)
     if os.environ.get("MCP_TRANSPORT") == "http":
         mcp.run("streamable-http", port=int(os.environ.get("PORT", "8000")))
     else:
