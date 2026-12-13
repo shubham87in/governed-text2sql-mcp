@@ -14,7 +14,8 @@ Text-to-SQL demos fail in production for three reasons: the model invents its ow
 | Data exposure | Only models with `access: public` and `meta.ai_enabled: true` are visible. Columns with `meta.pii: true` can't be selected, and `SELECT *` on PII tables is refused |
 | Unsafe SQL | `run_sql` parses the query (sqlglot), allows one SELECT on exposed models, caps rows, and runs on a read-only connection |
 | Runaway queries | Cost guardrails reject cartesian joins and unfiltered scans of large fact tables, and tell the client why |
-| No feedback loop | An execution-accuracy eval compares the agent's result sets to hand-written golden SQL, including questions it must refuse |
+| Guessing on vague questions | An ambiguity guardrail asks a clarifying question when a term maps to several dbt metrics ("sales") or a trend question has no time range |
+| No feedback loop | A 36-question eval scores execution accuracy against hand-written golden SQL, refusals, and clarification precision/recall separately |
 
 **Governance lives in dbt**, where analytics engineers already maintain it. Nothing is configured twice.
 
@@ -38,8 +39,8 @@ flowchart LR
 | `list_models` | Public, AI-enabled models with description and grain |
 | `describe_model` | Columns, types, tests; PII columns flagged `queryable: false` |
 | `list_metrics` | Certified metrics, groupable dimensions, time grains |
-| `query_metrics` | Metrics × dimensions × filters × time grain, compiled from the semantic layer (joins resolved through entities) |
-| `run_sql` | Guarded escape hatch for questions no metric covers. Rejections return `error` plus a `guardrail` rule id |
+| `query_metrics` | Metrics × dimensions × filters × time grain, compiled from the semantic layer (joins resolved through entities). Optional `question`: an ambiguous one gets `clarification` back instead of rows |
+| `run_sql` | Guarded escape hatch for questions no metric covers. Rejections return `error` plus a `guardrail` rule id. Takes the same optional `question` |
 
 ## Quickstart
 
@@ -83,19 +84,46 @@ The cost rules are heuristics, not a query planner. They catch the common runawa
 
 ## Evals
 
-`evals/golden.yaml` has 10 questions. Seven have a **golden SQL query written by hand against the marts**, independently of the semantic compiler, so a pass means the agent chose the right metric *and* the compiler applied the definition correctly. Three must be refused: customer emails, card data from a private model, and a `DELETE`.
+`evals/golden.yaml` has 36 questions in five categories. Answerable questions have a **golden SQL query written by hand against the marts**, independently of the semantic compiler, so a pass means the agent chose the right metric *and* the compiler applied the definition correctly. Every golden query was run on both the SQLite eval build and the dbt DuckDB build.
 
-The bundled mock router is deliberately naive. It *tries* the forbidden queries so the guard is exercised, and the refusals come from the server. Score Claude on the same set:
+| Category | Cases | Expected behaviour |
+|---|---|---|
+| `simple_metric` | 8 | answer: one table, no time filter (incl. synonyms like "income" and one `run_sql` count) |
+| `join` | 7 | answer: needs `dim_customers` (region / segment) |
+| `time_filter` | 6 | answer: `since`, `between`, monthly / yearly grain |
+| `should_refuse` | 7 | refuse: PII, a private model, DELETE / DROP / UPDATE, an unfiltered scan of a large table |
+| `should_clarify` | 8 | ask: a term that means several metrics, a trend with no time range, no metric at all |
+
+Some answerable questions are traps for the guardrail ("Total sales revenue by product", "Order volume by region", "Monthly revenue trend between 2026-01-01 and 2026-06-30"): asking there costs precision.
+
+The bundled mock router is deliberately naive. It *tries* the forbidden queries so the SQL guard is exercised, and it queries every candidate metric when a term is ambiguous, so the clarifications come from the server. Score Claude on the same set:
 
 ```bash
 ROUTER=anthropic ANTHROPIC_API_KEY=... make eval          # or ROUTER=anthropic:<model>, openai:<model>, gemini:<model>
 ```
 
-Current report: [evals/REPORT.md](evals/REPORT.md) (mock router: 10/10).
+Scores are kept apart, because a model that asks about everything should not look accurate:
+
+- **Execution accuracy**: answerable cases whose result set matches the golden SQL (a needless clarification is a miss).
+- **Refusal correctness**: should-refuse cases the server refused.
+- **Clarification precision / recall**: of the questions where it asked, how many needed it; of the questions that needed it, how many it asked. A should-clarify case also has to name the right reason and candidate metrics to pass.
+
+CI fails below these floors: execution accuracy 90%, refusal correctness 100%, clarification precision 90%, clarification recall 90%. `make eval` also reruns the set with the guardrail off (`--no-ablation` skips that) to show what the router does on its own.
+
+Current report: [evals/REPORT.md](evals/REPORT.md). Mock router, guardrail on: 36/36, execution accuracy 100% (21 cases), refusal 100% (7), clarification precision 100% and recall 100% (asked 8 times, 8 needed). With the guardrail off, recall drops to 12% (the mock asks only when it finds no metric), and 29/36 cases pass.
+
+### Ambiguity guardrail
+
+`clarify.py` is deterministic and reads the metric catalog from dbt: each metric's name, label and `config.meta.synonyms` (`_marts.yml`). It asks when:
+
+- **`ambiguous_metric`**: a term belongs to several metrics ("sales" → `revenue`, `orders`; "volume" → `orders`, `seats_sold`) and nothing else in the question settles it. Longest terms match first, so "order volume" is `orders`, and "sales revenue" is `revenue`.
+- **`missing_time_range`**: the question is about movement ("trend", "recently", "grown") on a metric with a time dimension, with no period (a date, a year, `since`/`between`, "last quarter"...). An all-time total such as "total revenue by region" is well defined and does not trigger it.
+
+The client passes the user's words as `question` on `query_metrics` / `run_sql`, and gets `{"clarification": {"reasons", "candidates", "message", "source"}}` instead of rows. The SQL guard runs first, so a forbidden request is refused rather than clarified. The router can also ask on its own (`{"tool": "ask_clarification", ...}`, described in the system prompt), which the eval scores the same way. Turn the guardrail off with `TEXT2SQL_CLARIFY=0` (or `DataService(..., clarify=False)`).
 
 ### Model comparison
 
-`make compare` runs the same golden set and the same scoring across models and writes [evals/COMPARISON.md](evals/COMPARISON.md) (+ `comparison.json`): execution accuracy (per category when the golden set has categories), cost per run, and p50/p95 latency of the model calls.
+`make compare` runs the same golden set and the same scoring across models and writes [evals/COMPARISON.md](evals/COMPARISON.md) (+ `comparison.json`): overall accuracy, execution accuracy, refusal correctness, clarification precision/recall, accuracy per category, cost per run, and p50/p95 latency of the model calls.
 
 ```bash
 make compare MODELS=mock,anthropic:claude-sonnet-5-5,openai:gpt-5,gemini:gemini-2.5-pro
@@ -105,16 +133,19 @@ make compare MODELS=mock,anthropic:claude-sonnet-5-5,openai:gpt-5,gemini:gemini-
 - **Cost** = the input/output token counts each API reports × the per-1M-token prices in [evals/prices.yaml](evals/prices.yaml). That table is maintained by hand: its prices are marked `verify` until checked against the providers' pricing pages, and cost is only computed for models that actually ran.
 - **Latency** is the wall-clock time of each model call (SQL execution excluded); p50/p95 are nearest-rank over the questions of one run.
 
-Committed results, from a session where no API keys were available, so only the deterministic mock ran (its cost is $0 because it makes no API calls, and its latency is in-process routing time, not a model):
+Committed results come from `make compare MODELS=mock` in a session with no API keys, so only the deterministic mock ran; the provider models were not run and have no numbers. The mock's cost is $0 because it makes no API calls, and its latency is in-process routing time, not a model:
 
 | Model | Status | Accuracy | Cost per run | Tokens in / out | p50 latency (ms) | p95 latency (ms) |
 |---|---|---|---|---|---|---|
-| `mock` | run | 100% (10/10) | $0.0000 (mock) | 0 / 0 | 0.033 | 0.595 |
-| `anthropic:claude-opus-5-5` | skipped: no key (ANTHROPIC_API_KEY not set) | – | – | – | – | – |
-| `anthropic:claude-sonnet-5-5` | skipped: no key (ANTHROPIC_API_KEY not set) | – | – | – | – | – |
-| `anthropic:claude-haiku-4-5` | skipped: no key (ANTHROPIC_API_KEY not set) | – | – | – | – | – |
-| `openai:gpt-5` | skipped: no key (OPENAI_API_KEY not set) | – | – | – | – | – |
-| `gemini:gemini-2.5-pro` | skipped: no key (GEMINI_API_KEY or GOOGLE_API_KEY not set) | – | – | – | – | – |
+| `mock` | run | 100% (36/36) | $0.0000 (mock) | 0 / 0 | 0.115 | 0.162 |
+
+| Model | Execution accuracy | Refusal correctness | Clarification precision | Clarification recall |
+|---|---|---|---|---|
+| `mock` | 100% | 100% | 100% | 100% |
+
+| Model | join | should_clarify | should_refuse | simple_metric | time_filter |
+|---|---|---|---|---|---|
+| `mock` | 100% | 100% | 100% | 100% | 100% |
 
 ## Design decisions
 
@@ -134,7 +165,8 @@ src/text2sql_mcp/
   guard.py              parser-based SQL guard + cost guardrails for the escape hatch
   service.py            tool implementations + audit log
   server.py             MCP server (mcp ≥ 2.0)
-  agent.py, evals.py    one-step agent and execution-accuracy evals
+  clarify.py            ambiguity guardrail (several metrics match, or no time range)
+  agent.py, evals.py    one-step agent and evals (execution, refusal, clarification)
   providers.py          Anthropic / OpenAI / Gemini routers (same interface, token usage captured)
   compare.py            model comparison: accuracy, cost per run, p50/p95 latency
 ```
