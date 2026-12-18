@@ -1,5 +1,7 @@
 # Governed Text-to-SQL MCP
 
+[![ci](https://github.com/shubham87in/governed-text2sql-mcp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/shubham87in/governed-text2sql-mcp/actions/workflows/ci.yml)
+
 **An MCP server that lets AI agents answer data questions from your dbt project without ever seeing PII, private models, or making up a metric definition.**
 
 Point Claude, Cursor, or any MCP client at it and ask *"Revenue by segment for EMEA"*. The agent doesn't write that SQL: it picks a certified metric, dimensions and filters, and the server compiles the query from the dbt semantic model. So the answer matches the dashboard. When no metric fits, a guarded read-only SQL escape hatch is available, and every call lands in an audit log.
